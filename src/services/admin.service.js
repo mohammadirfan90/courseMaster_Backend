@@ -3,7 +3,16 @@
 const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
 const AssignmentSubmission = require("../models/AssignmentSubmission");
+const QuizSubmission = require("../models/QuizSubmission");
 const User = require("../models/User");
+const httpError = require("../utils/httpError");
+
+// YYYY-MM-DD in the server's own time zone (toISOString would shift it to UTC)
+const toDateKey = (date) => {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+};
 
 const createCourse = async (payload) => {
   const course = await Course.create(payload);
@@ -11,14 +20,22 @@ const createCourse = async (payload) => {
 };
 
 const updateCourse = async (id, payload) => {
-  const course = await Course.findByIdAndUpdate(id, payload, { new: true });
-  if (!course) throw new Error("Course not found");
-  return course;
+  const course = await Course.findById(id);
+  if (!course) throw httpError(404, "Course not found");
+  // save() runs the schema validators, findByIdAndUpdate() does not
+  course.set(payload);
+  return course.save();
 };
 
 const deleteCourse = async (id) => {
   const course = await Course.findByIdAndDelete(id);
-  if (!course) throw new Error("Course not found");
+  if (!course) throw httpError(404, "Course not found");
+  // remove records that would otherwise point to a missing course
+  await Promise.all([
+    Enrollment.deleteMany({ course: id }),
+    QuizSubmission.deleteMany({ course: id }),
+    AssignmentSubmission.deleteMany({ course: id }),
+  ]);
   return { message: "Course deleted" };
 };
 
@@ -36,10 +53,10 @@ const getEnrollments = async (query) => {
     .sort({ createdAt: -1 });
 };
 
-// ✅ NEW: get all assignment submissions (Code-8 bug: queries by courseId instead of course)
+// ✅ NEW: get all assignment submissions (optionally for one course)
 const getAssignments = async (query = {}) => {
   const filter = {};
-  if (query.courseId) filter.courseId = query.courseId; // Mongoose schema has 'course', not 'courseId'
+  if (query.courseId) filter.course = query.courseId;
 
   const submissions = await AssignmentSubmission.find(filter)
     .populate("student", "name email")
@@ -82,7 +99,10 @@ const reviewAssignment = async (id, payload, adminId) => {
   if (typeof grade !== "undefined") update.grade = grade;
   if (adminId) update.reviewer = adminId;
 
-  const submission = await AssignmentSubmission.findByIdAndUpdate(id, update, { new: true })
+  const submission = await AssignmentSubmission.findByIdAndUpdate(id, update, {
+    new: true,
+    runValidators: true,
+  })
     .populate("student", "name email")
     .populate("course", "title")
     .populate("reviewer", "name");
@@ -106,7 +126,7 @@ const getAnalytics = async () => {
   // Group by date
   const enrollmentData = {};
   enrollments.forEach(enrollment => {
-    const date = enrollment.createdAt.toISOString().split('T')[0];
+    const date = toDateKey(enrollment.createdAt);
     enrollmentData[date] = (enrollmentData[date] || 0) + 1;
   });
 
@@ -116,7 +136,7 @@ const getAnalytics = async () => {
     const date = new Date();
     date.setDate(date.getDate() - i);
     date.setHours(0, 0, 0, 0);
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = toDateKey(date);
 
     // Format date for display (e.g., "Jan 15")
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

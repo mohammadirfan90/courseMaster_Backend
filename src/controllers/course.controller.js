@@ -7,20 +7,20 @@ const getCourses = async (req, res) => {
   try {
     // Ensure DB connection before processing request (for serverless)
     await connectDB();
-    const data = await courseService.getCourses(req.query);
+    const data = await courseService.getCourses(req.query, req.user);
     res.json(data);
   } catch (err) {
     console.error("Get courses error:", err.message);
-    res.status(400).json({ message: err.message || "Failed to fetch courses" });
+    res.status(err.statusCode || 400).json({ message: err.message || "Failed to fetch courses" });
   }
 };
 
 const getCourseById = async (req, res) => {
   try {
-    const course = await courseService.getCourseById(req.params.id);
+    const course = await courseService.getCourseById(req.params.id, req.user);
     res.json(course);
   } catch (err) {
-    res.status(404).json({ message: err.message });
+    res.status(err.statusCode || 404).json({ message: err.message });
   }
 };
 

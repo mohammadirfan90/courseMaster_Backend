@@ -5,7 +5,7 @@ const submitQuiz = async (req, res) => {
     const result = await quizService.submitQuiz(req.user.id, req.body);
     res.json(result);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    res.status(err.statusCode || 400).json({ message: err.message });
   }
 };
 
@@ -15,7 +15,7 @@ const myQuizSubmissions = async (req, res) => {
     const data = await quizService.getMyQuizSubmissions(req.user.id, courseId);
     res.json(data);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    res.status(err.statusCode || 400).json({ message: err.message });
   }
 };
 
@@ -28,7 +28,7 @@ const getQuizStats = async (req, res) => {
     const data = await quizService.getQuizStats(req.user.id, courseId);
     res.json(data);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    res.status(err.statusCode || 400).json({ message: err.message });
   }
 };
 

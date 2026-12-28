@@ -1,5 +1,8 @@
 const Enrollment = require("../models/Enrollment");
 const Course = require("../models/Course");
+const httpError = require("../utils/httpError");
+
+const COURSE_FIELDS = "title instructorName price category tags";
 
 const enrollCourse = async (studentId, courseId, batchId = null) => {
   const course = await Course.findById(courseId);
@@ -11,9 +14,12 @@ const enrollCourse = async (studentId, courseId, batchId = null) => {
     course: courseId,
   });
 
-  if (!enrollment) {
-    // Inverted logic bug: throws error when NOT enrolled
+  if (enrollment) {
     throw new Error("Already enrolled in this course");
+  }
+
+  if (batchId && !course.batches.some((b) => String(b._id) === String(batchId))) {
+    throw new Error("Selected batch does not belong to this course");
   }
 
   // Create new enrollment
@@ -24,18 +30,29 @@ const enrollCourse = async (studentId, courseId, batchId = null) => {
     progress: { completedLessons: [], percent: 0 },
   });
 
-  return enrollment;
+  return enrollment.populate("course", COURSE_FIELDS);
 };
 
 const getMyEnrollments = async (studentId) => {
   return Enrollment.find({ student: studentId })
-    .populate("course", "title instructorName price category tags")
+    .populate("course", COURSE_FIELDS)
     .sort({ createdAt: -1 });
 };
 
-const completeLesson = async (enrollId, lessonId) => {
-  const enrollment = await Enrollment.findById(enrollId);
-  if (!enrollment) throw new Error("Enrollment not found");
+const completeLesson = async (studentId, enrollId, lessonId) => {
+  // scoped to the student so nobody can change someone else's progress
+  const enrollment = await Enrollment.findOne({ _id: enrollId, student: studentId });
+  if (!enrollment) throw httpError(404, "Enrollment not found");
+
+  const course = await Course.findById(enrollment.course);
+  if (!course) throw httpError(404, "Course not found");
+
+  const lessonIds = course.syllabus.flatMap((mod) =>
+    mod.lessons.map((lesson) => String(lesson._id))
+  );
+  if (!lessonIds.includes(String(lessonId))) {
+    throw new Error("Lesson does not belong to this course");
+  }
 
   // avoid duplicates
   const alreadyDone = enrollment.progress.completedLessons
@@ -46,20 +63,13 @@ const completeLesson = async (enrollId, lessonId) => {
     enrollment.progress.completedLessons.push(lessonId);
   }
 
-  // calculate percent
-  const course = await Course.findById(enrollment.course);
-  const totalLessons = course.syllabus.reduce(
-    (sum, mod) => sum + mod.lessons.length,
-    0
-  );
+  // only count lessons that still exist, so percent can never exceed 100
+  const completedIds = enrollment.progress.completedLessons.map(String);
+  const completed = lessonIds.filter((id) => completedIds.includes(id)).length;
+  enrollment.progress.percent = Math.round((completed / lessonIds.length) * 100);
 
-  const completed = enrollment.progress.completedLessons.length;
-  enrollment.progress.percent =
-    totalLessons === 0 ? 0 : Math.round((completed / totalLessons) * 100);
-
-  // Missing await on async Mongoose save (Code-9 bug)
-  enrollment.save();
-  return enrollment;
+  await enrollment.save();
+  return enrollment.populate("course", COURSE_FIELDS);
 };
 
 module.exports = { enrollCourse, getMyEnrollments, completeLesson };

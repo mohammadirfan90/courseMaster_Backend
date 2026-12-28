@@ -5,6 +5,7 @@ const QuizSubmission = require("../models/QuizSubmission");
 const submitQuiz = async (studentId, payload) => {
   const { courseId, lessonId, answers } = payload;
   // answers = [selectedIndex, selectedIndex, ...]
+  if (!Array.isArray(answers)) throw new Error("answers must be an array");
 
   const enrolled = await Enrollment.findOne({ student: studentId, course: courseId });
   if (!enrolled) throw new Error("You are not enrolled in this course");
@@ -30,8 +31,7 @@ const submitQuiz = async (studentId, payload) => {
   });
 
   const total = quiz.length;
-  // Code-4 bug: multiplied by 10 instead of 100
-  const percent = Math.round((score / total) * 10);
+  const percent = Math.round((score / total) * 100);
 
   // Check if student already submitted this quiz (optional - allow retakes)
   // If you want to prevent duplicates, uncomment the following:
@@ -65,6 +65,7 @@ const submitQuiz = async (studentId, payload) => {
     total,
     score,
     percent,
+    correctAnswers: quiz.map((q) => q.correctIndex),
     createdAt: submission.createdAt,
   };
 };
@@ -74,9 +75,23 @@ const getMyQuizSubmissions = async (studentId, courseId = null) => {
   const filter = { student: studentId };
   if (courseId) filter.course = courseId;
 
-  return QuizSubmission.find(filter)
-    .populate("course", "title")
+  const submissions = await QuizSubmission.find(filter)
+    .populate("course", "title syllabus")
     .sort({ createdAt: -1 });
+
+  // Attach the correct answers for review; the course API does not expose them
+  return submissions.map((submission) => {
+    const { course, ...rest } = submission.toObject();
+    const lesson = (course?.syllabus || [])
+      .flatMap((mod) => mod.lessons)
+      .find((l) => String(l._id) === String(submission.lessonId));
+
+    return {
+      ...rest,
+      course: course && { _id: course._id, title: course.title },
+      correctAnswers: (lesson?.quiz || []).map((q) => q.correctIndex),
+    };
+  });
 };
 
 // Get quiz statistics for a course

@@ -9,7 +9,7 @@ const enrollCourse = async (req, res) => {
     );
     res.status(201).json(enrollment);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    res.status(err.statusCode || 400).json({ message: err.message });
   }
 };
 
@@ -18,19 +18,20 @@ const myEnrollments = async (req, res) => {
     const data = await enrollmentService.getMyEnrollments(req.user.id);
     res.json(data);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    res.status(err.statusCode || 400).json({ message: err.message });
   }
 };
 
 const completeLesson = async (req, res) => {
   try {
     const data = await enrollmentService.completeLesson(
+      req.user.id,
       req.params.enrollId,
       req.body.lessonId
     );
     res.json(data);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    res.status(err.statusCode || 400).json({ message: err.message });
   }
 };
 
